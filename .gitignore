@@ -1,0 +1,12 @@
+# Build artifacts
+/router
+/router.exe
+/dist/
+*.exe
+
+# Env
+.env
+
+# Go
+*.test
+*.out
