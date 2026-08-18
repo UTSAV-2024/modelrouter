@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/utsavkumar/llm-router/internal/config"
+	"github.com/utsavkumar/llm-router/internal/providers"
 	"github.com/utsavkumar/llm-router/internal/router"
 )
 
@@ -162,6 +163,112 @@ func TestStreamingIsIncremental(t *testing.T) {
 	rest, _ := io.ReadAll(br)
 	if !strings.Contains(string(rest), "chunk-2") {
 		t.Fatalf("did not receive chunk-2, got %q", rest)
+	}
+}
+
+// TestModelsEndpointListsProviders checks GET /v1/models surfaces every
+// provider's availability, matching what the frontend and `router model`
+// rely on.
+func TestModelsEndpointListsProviders(t *testing.T) {
+	cfg := config.Config{
+		Router: router.Config{CheapModel: "cheap-model", ExpensiveModel: "expensive-model", WordThreshold: 400},
+		Providers: providers.Config{
+			AnthropicAPIKey:         "test-key",
+			AnthropicCheapModel:     "cheap-model",
+			AnthropicExpensiveModel: "expensive-model",
+			GeminiCheapModel:        "gemini-cheap",
+			GeminiExpensiveModel:    "gemini-expensive",
+			OllamaBaseURL:           "http://127.0.0.1:1", // nothing listens here
+		},
+	}
+	srv := New(cfg, log.New(io.Discard, "", 0))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Get(ts.URL + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	var body struct {
+		Models []providers.ModelInfo `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+
+	var anthropicAvailable, geminiAvailable bool
+	for _, m := range body.Models {
+		if m.Provider == providers.KindAnthropic && m.Available {
+			anthropicAvailable = true
+		}
+		if m.Provider == providers.KindGemini && m.Available {
+			geminiAvailable = true
+		}
+	}
+	if !anthropicAvailable {
+		t.Error("anthropic should be reported available (key set)")
+	}
+	if geminiAvailable {
+		t.Error("gemini should be reported unavailable (no key set)")
+	}
+}
+
+// TestRouteEndpointDispatchesAndNormalizes checks POST /v1/route end to
+// end: it runs the tier heuristics, resolves a provider, calls it, and
+// returns one normalized JSON reply instead of a raw provider payload.
+func TestRouteEndpointDispatchesAndNormalizes(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"content":[{"type":"text","text":"15% of 340 is 51"}]}`)
+	}))
+	t.Cleanup(upstream.Close)
+
+	cfg := config.Config{
+		Router: router.Config{CheapModel: "cheap-model", ExpensiveModel: "expensive-model", WordThreshold: 400},
+		Providers: providers.Config{
+			AnthropicAPIKey:         "test-key",
+			AnthropicBaseURL:        upstream.URL,
+			AnthropicVersion:        "2023-06-01",
+			AnthropicCheapModel:     "cheap-model",
+			AnthropicExpensiveModel: "expensive-model",
+			OllamaBaseURL:           "http://127.0.0.1:1", // no local models => stays on cloud
+			PreferLocal:             true,
+		},
+	}
+	srv := New(cfg, log.New(io.Discard, "", 0))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	reqBody := `{"messages":[{"role":"user","content":"what is 15% of 340"}]}`
+	resp, err := http.Post(ts.URL+"/v1/route", "application/json", strings.NewReader(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, body = %s", resp.StatusCode, b)
+	}
+
+	var got struct {
+		Tier     string `json:"tier"`
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+		Text     string `json:"text"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Tier != "cheap" {
+		t.Errorf("tier = %q, want cheap", got.Tier)
+	}
+	if got.Provider != "anthropic" || got.Model != "cheap-model" {
+		t.Errorf("provider/model = %s/%s, want anthropic/cheap-model", got.Provider, got.Model)
+	}
+	if got.Text != "15% of 340 is 51" {
+		t.Errorf("text = %q, not normalized from upstream content blocks", got.Text)
 	}
 }
 

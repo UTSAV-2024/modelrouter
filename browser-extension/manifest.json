@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "LLM Router Advisor",
+  "version": "0.1.0",
+  "description": "Advisory model recommendation for AI chat sites — reads whatever you're about to send and shows which tier/model your local router would pick, across Anthropic, Gemini, and local Ollama models. Never sends prompts anywhere but your own local router; never changes the page itself.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://localhost:8080/*",
+    "http://127.0.0.1:8080/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LLM Router Advisor"
+  }
+}

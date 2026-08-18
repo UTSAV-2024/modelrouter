@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 260px; margin:0; padding:16px; background:#0b0d12; color:#e7eaf3;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size:13px; }
+  h1 { font-size:14px; margin:0 0 4px; }
+  p { color:#8b93a7; font-size:11.5px; line-height:1.5; margin:0 0 14px; }
+  label { display:block; font-size:11px; color:#8b93a7; margin-bottom:6px; }
+  input { width:100%; box-sizing:border-box; background:#12151c; border:1px solid #232838;
+    color:#e7eaf3; border-radius:8px; padding:8px 10px; font-size:12.5px; margin-bottom:10px; }
+  button { width:100%; background:linear-gradient(135deg,#7c9eff,#5b7cff); color:#0b0d12;
+    border:none; border-radius:8px; padding:9px; font-weight:600; cursor:pointer; }
+  #status { margin-top:8px; font-size:11px; color:#8ff0d0; height:14px; }
+</style>
+</head>
+<body>
+  <h1>LLM Router Advisor</h1>
+  <p>Advisory only — reads your prompt on click, asks your local router which model it would pick, shows the answer. Never sends anything anywhere but this URL.</p>
+  <label for="url">Router URL</label>
+  <input id="url" placeholder="http://localhost:8080">
+  <button id="save">Save</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

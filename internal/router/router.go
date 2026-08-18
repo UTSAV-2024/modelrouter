@@ -169,6 +169,19 @@ func extractText(req ChatRequest) string {
 	return strings.ToLower(b.String())
 }
 
+// FlattenPrompt is the exported, case-preserving counterpart to
+// extractText: it joins system + every message's text into one plain
+// string, for callers (like the multi-provider dispatch path) that need
+// the actual prompt text rather than a lowercased heuristics blob.
+func FlattenPrompt(req ChatRequest) string {
+	var b strings.Builder
+	writeRawText(&b, req.System)
+	for _, m := range req.Messages {
+		writeRawText(&b, m.Content)
+	}
+	return strings.TrimSpace(b.String())
+}
+
 // writeRawText appends the text carried by an Anthropic content field,
 // which may be a JSON string or an array of typed blocks.
 func writeRawText(b *strings.Builder, raw json.RawMessage) {

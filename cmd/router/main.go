@@ -22,8 +22,10 @@ import (
 	"strings"
 
 	"github.com/utsavkumar/llm-router/internal/config"
+	"github.com/utsavkumar/llm-router/internal/providers"
 	"github.com/utsavkumar/llm-router/internal/proxy"
 	"github.com/utsavkumar/llm-router/internal/router"
+	"github.com/utsavkumar/llm-router/web"
 )
 
 func main() {
@@ -42,6 +44,8 @@ func main() {
 		err = runRoute(args)
 	case "ask":
 		err = runAsk(args)
+	case "model", "models":
+		err = runModel()
 	case "help", "-h", "--help":
 		usage(os.Stdout)
 	default:
@@ -62,11 +66,13 @@ func runServe() error {
 		return err
 	}
 	logger := log.New(os.Stdout, "[router] ", log.LstdFlags)
-	srv := proxy.New(cfg, logger)
+	srv := proxy.New(cfg, logger).WithWebUI(web.IndexHTML)
+	defer srv.Close()
 
 	logger.Printf("listening on %s -> %s (cheap=%s expensive=%s threshold=%d)",
 		cfg.Addr, cfg.UpstreamBaseURL,
 		cfg.Router.CheapModel, cfg.Router.ExpensiveModel, cfg.Router.WordThreshold)
+	logger.Printf("demo UI: http://localhost%s/  (or wherever ROUTER_ADDR points)", cfg.Addr)
 
 	return http.ListenAndServe(cfg.Addr, srv.Handler())
 }
@@ -139,6 +145,39 @@ func runAsk(args []string) error {
 	return err
 }
 
+// runModel lists every model the router knows how to reach right now —
+// Anthropic and Gemini if their API keys are set, plus whatever's
+// currently pulled in a local Ollama install — without needing `router
+// serve` running. Ollama discovery is a live local HTTP call; everything
+// else is a config/env check.
+func runModel() error {
+	cfg := config.Load()
+	reg := providers.New(cfg.Providers)
+	models := reg.List(context.Background())
+
+	byProvider := map[providers.Kind][]providers.ModelInfo{}
+	order := []providers.Kind{providers.KindAnthropic, providers.KindGemini, providers.KindOllama}
+	for _, m := range models {
+		byProvider[m.Provider] = append(byProvider[m.Provider], m)
+	}
+
+	for _, kind := range order {
+		list := byProvider[kind]
+		if len(list) == 0 {
+			continue
+		}
+		fmt.Printf("%s\n", strings.ToUpper(string(kind)))
+		for _, m := range list {
+			mark := "unavailable"
+			if m.Available {
+				mark = "available"
+			}
+			fmt.Printf("  [%-11s] %-28s tier=%-9s  %s\n", mark, m.ID, m.Tier, m.Reason)
+		}
+	}
+	return nil
+}
+
 // readPromptArgs pulls the prompt from a positional arg, or from stdin if
 // none is given, and recognizes a leading `--tier cheap|expensive` flag.
 func readPromptArgs(args []string) (prompt, forceTier string, err error) {
@@ -181,12 +220,31 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `router — LLM routing proxy (V1)
 
 Usage:
-  router serve                    start the HTTP proxy server
+  router serve                    start the HTTP proxy server + demo web UI
   router route "<prompt>"         print the routing decision only (no API key needed)
   router ask "<prompt>"           send a prompt through a running proxy and stream the reply
+  router model                    list every model available right now (Anthropic/Gemini/Ollama)
 
 Flags (route/ask):
   --tier cheap|expensive          force a tier, bypassing the heuristics
+
+Multi-provider (all optional — Anthropic-only if unset):
+  GEMINI_API_KEY                  enables Gemini as a cloud provider
+  GEMINI_CHEAP_MODEL              default gemini-2.0-flash
+  GEMINI_EXPENSIVE_MODEL          default gemini-2.5-pro
+  OLLAMA_BASE_URL                 local Ollama server (default http://localhost:11434), auto-detected
+  ROUTER_EXPENSIVE_PROVIDER       anthropic (default) | gemini — which cloud provider serves the expensive tier
+  ROUTER_PREFER_LOCAL             route the cheap tier to an installed local model when available (default true)
+
+Server endpoints (POST /v1/messages is the Anthropic-only V1 passthrough; the rest are the multi-provider demo path):
+  POST /v1/route                  {messages,...} + optional force_provider/force_model -> one normalized JSON reply (checks/fills the semantic cache)
+  POST /v1/decide                 same input, routing decision only — no generation call, no API cost (used by the browser extension)
+  GET  /v1/models                 live list of every model + availability, used by the web UI
+
+Semantic cache (all optional, on by default):
+  ROUTER_CACHE_ENABLED             default true
+  ROUTER_CACHE_PATH                default .router_cache.jsonl
+  ROUTER_CACHE_THRESHOLD           cosine similarity bar in [0,1], default 0.90
 
 Environment:
   ANTHROPIC_API_KEY               upstream key (required for `+"`serve`"+`)

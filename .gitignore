@@ -7,6 +7,9 @@
 # Env
 .env
 
+# Semantic cache (local data, not source)
+.router_cache.jsonl
+
 # Go
 *.test
 *.out

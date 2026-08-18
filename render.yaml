@@ -1,0 +1,31 @@
+# Render "Blueprint" config — https://render.com/docs/blueprint-spec
+#
+# Render doesn't have an API this session can call directly, so this file
+# is the config-as-code path: push it to the repo, then in the Render
+# dashboard use "New +" -> "Blueprint" and point it at this repo. Render
+# reads this file and provisions the service below automatically. See
+# docs/DEPLOY.md for the exact click-through steps and which env vars to
+# fill in as secrets (never committed here).
+services:
+  - type: web
+    name: llm-router
+    runtime: go
+    plan: free
+    buildCommand: go build -o bin/router ./cmd/router
+    startCommand: ./bin/router serve
+    healthCheckPath: /healthz
+    envVars:
+      # Secrets — set these in the Render dashboard, not here.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      # Non-secret config — safe defaults, override in the dashboard if needed.
+      - key: ROUTER_EXPENSIVE_PROVIDER
+        value: anthropic
+      - key: ROUTER_PREFER_LOCAL
+        value: "false" # no Ollama reachable from a Render instance
+      - key: ROUTER_CACHE_ENABLED
+        value: "true"
+      - key: ROUTER_CACHE_PATH
+        value: /tmp/router_cache.jsonl # Render's disk is ephemeral; cache resets on redeploy, that's fine

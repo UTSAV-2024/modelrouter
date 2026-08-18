@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Router</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#12151c; --panel-2:#181c26; --border:#232838;
+    --text:#e7eaf3; --muted:#8b93a7; --accent:#7c9eff; --accent-2:#8ff0d0;
+    --cheap:#8ff0d0; --expensive:#ffb37c; --local:#c8a8ff; --bad:#ff8f8f;
+    --radius:14px; --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; background:
+      radial-gradient(1200px 600px at 15% -10%, #1a2140 0%, transparent 60%),
+      radial-gradient(1000px 600px at 110% 10%, #1a3a34 0%, transparent 55%),
+      var(--bg);
+    color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;
+    padding:32px 20px 64px;
+  }
+  .wrap{max-width:1080px; margin:0 auto}
+  header{margin-bottom:28px}
+  header h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em; display:flex; align-items:center; gap:10px}
+  header h1 .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px var(--accent)}
+  header p{margin:0; color:var(--muted); font-size:14px; max-width:640px; line-height:1.5}
+
+  .grid{display:grid; grid-template-columns:1.1fr .9fr; gap:20px}
+  @media (max-width:860px){.grid{grid-template-columns:1fr}}
+
+  .card{background:linear-gradient(180deg,var(--panel-2),var(--panel)); border:1px solid var(--border);
+    border-radius:var(--radius); padding:20px}
+  .card h2{margin:0 0 14px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:600}
+
+  textarea{width:100%; min-height:120px; resize:vertical; background:#0d1017; border:1px solid var(--border);
+    border-radius:10px; color:var(--text); padding:12px 14px; font-size:14px; line-height:1.5; font-family:inherit}
+  textarea:focus, select:focus{outline:2px solid var(--accent); outline-offset:1px}
+
+  .row{display:flex; gap:10px; margin-top:12px; flex-wrap:wrap}
+  select{flex:1; min-width:140px; background:#0d1017; border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:9px 10px; font-size:13px; font-family:inherit}
+  label.field{display:flex; flex-direction:column; gap:5px; font-size:11px; color:var(--muted); flex:1; min-width:140px}
+
+  button{cursor:pointer; border:none; border-radius:9px; padding:11px 18px; font-size:14px; font-weight:600;
+    background:linear-gradient(135deg,var(--accent),#5b7cff); color:#0b0d12; transition:transform .1s, opacity .15s}
+  button:hover{transform:translateY(-1px)}
+  button:disabled{opacity:.5; cursor:default; transform:none}
+  button.ghost{background:transparent; border:1px solid var(--border); color:var(--text); font-weight:500; padding:8px 12px; font-size:12px}
+
+  .send-row{margin-top:14px; display:flex; align-items:center; gap:12px}
+  .hint{color:var(--muted); font-size:12px}
+
+  .badges{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px}
+  .badge{font-family:var(--mono); font-size:12px; padding:5px 10px; border-radius:20px; border:1px solid var(--border); background:#0d1017}
+  .badge.tier-cheap{color:var(--cheap); border-color:#2a5449}
+  .badge.tier-expensive{color:var(--expensive); border-color:#5a4530}
+  .badge.tier-local{color:var(--local); border-color:#4a3a66}
+  .badge.provider{color:var(--accent)}
+  .badge.cache-hit{color:var(--accent-2); border-color:#2a5449}
+
+  .reason{color:var(--muted); font-size:12.5px; margin-bottom:14px; line-height:1.5; font-family:var(--mono)}
+  .response{background:#0d1017; border:1px solid var(--border); border-radius:10px; padding:14px; min-height:140px;
+    white-space:pre-wrap; font-size:14px; line-height:1.6}
+  .response.empty{color:var(--muted); font-style:italic}
+  .response.err{color:var(--bad)}
+  .meta{margin-top:10px; color:var(--muted); font-size:12px; display:flex; justify-content:space-between}
+
+  .models-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px}
+  .models-head h2{margin:0}
+  .model-groups{display:grid; grid-template-columns:repeat(3,1fr); gap:14px}
+  @media (max-width:860px){.model-groups{grid-template-columns:1fr}}
+  .provider-group{background:#0d1017; border:1px solid var(--border); border-radius:10px; padding:12px 14px}
+  .provider-group h3{margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted)}
+  .model-row{display:flex; align-items:center; gap:8px; font-size:12.5px; padding:4px 0; font-family:var(--mono)}
+  .model-row .status{width:8px; height:8px; border-radius:50%; flex-shrink:0}
+  .status.on{background:var(--cheap); box-shadow:0 0 6px var(--cheap)}
+  .status.off{background:#3a3f4d}
+  .model-row .id{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .model-row .why{color:var(--muted); font-size:11px}
+
+  .spinner{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.25);
+    border-top-color:#0b0d12; display:inline-block; animation:spin .7s linear infinite; vertical-align:-2px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  footer{margin-top:28px; text-align:center; color:var(--muted); font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="dot"></span> LLM Router</h1>
+    <p>Every prompt is scored by cheap, deterministic heuristics, then sent to the cheapest model tier that can
+       plausibly handle it — across Anthropic, Gemini, and whatever's installed locally via Ollama. Nothing is
+       guaranteed to be right; it's a fast, explainable baseline, not a validated classifier.</p>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Prompt</h2>
+      <textarea id="prompt" placeholder="Ask anything… try a short question, then something with a code block or the word &quot;architecture&quot;.">what is 15% of 340</textarea>
+      <div class="row">
+        <label class="field">Force tier
+          <select id="forceTier">
+            <option value="">auto (heuristics decide)</option>
+            <option value="cheap">cheap</option>
+            <option value="expensive">expensive</option>
+          </select>
+        </label>
+        <label class="field">Force provider
+          <select id="forceProvider">
+            <option value="">auto</option>
+            <option value="anthropic">anthropic</option>
+            <option value="gemini">gemini</option>
+            <option value="ollama">ollama</option>
+          </select>
+        </label>
+        <label class="field">Force model
+          <select id="forceModel">
+            <option value="">auto</option>
+          </select>
+        </label>
+      </div>
+      <div class="send-row">
+        <button id="sendBtn">Route &amp; Send</button>
+        <span class="hint" id="statusHint"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Decision</h2>
+      <div class="badges" id="badges">
+        <span class="badge">tier: —</span>
+        <span class="badge provider">provider: —</span>
+      </div>
+      <div class="reason" id="reason">Send a prompt to see the routing decision.</div>
+      <div class="response empty" id="response">(no response yet)</div>
+      <div class="meta"><span id="latency"></span><span id="model"></span></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px">
+    <div class="models-head">
+      <h2 style="margin:0">Available models</h2>
+      <button class="ghost" id="refreshBtn">refresh</button>
+    </div>
+    <div class="model-groups" id="modelGroups"><div class="hint">loading…</div></div>
+  </div>
+
+  <footer>rule-based routing, one static binary — Anthropic + Gemini + local Ollama models</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let allModels = [];
+
+async function loadModels() {
+  $('modelGroups').innerHTML = '<div class="hint">loading…</div>';
+  try {
+    const res = await fetch('/v1/models');
+    const data = await res.json();
+    allModels = data.models || [];
+    renderModels();
+    populateForceModel();
+  } catch (e) {
+    $('modelGroups').innerHTML = '<div class="hint">could not reach /v1/models: ' + e + '</div>';
+  }
+}
+
+function renderModels() {
+  const groups = {};
+  for (const m of allModels) {
+    (groups[m.provider] = groups[m.provider] || []).push(m);
+  }
+  const order = ['anthropic', 'gemini', 'ollama'];
+  let html = '';
+  for (const provider of order) {
+    const list = groups[provider];
+    if (!list) continue;
+    html += `<div class="provider-group"><h3>${provider}</h3>`;
+    for (const m of list) {
+      html += `<div class="model-row">
+        <span class="status ${m.available ? 'on' : 'off'}"></span>
+        <span class="id">${escapeHtml(m.id)}</span>
+        <span class="why">${escapeHtml(m.tier)}</span>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  $('modelGroups').innerHTML = html || '<div class="hint">no providers configured</div>';
+}
+
+function populateForceModel() {
+  const provider = $('forceProvider').value;
+  const sel = $('forceModel');
+  sel.innerHTML = '<option value="">auto</option>';
+  if (!provider) return;
+  for (const m of allModels) {
+    if (m.provider !== provider || !m.available) continue;
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.id;
+    sel.appendChild(opt);
+  }
+}
+
+$('forceProvider').addEventListener('change', populateForceModel);
+$('refreshBtn').addEventListener('click', loadModels);
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function setBadges(tier, provider, cacheHit) {
+  const tierClass = tier === 'expensive' ? 'tier-expensive' : (tier === 'local' ? 'tier-local' : 'tier-cheap');
+  $('badges').innerHTML = `
+    <span class="badge ${tierClass}">tier: ${escapeHtml(tier || '—')}</span>
+    <span class="badge provider">provider: ${escapeHtml(provider || '—')}</span>
+    ${cacheHit ? '<span class="badge cache-hit">⚡ cache hit</span>' : ''}
+  `;
+}
+
+async function sendPrompt() {
+  const prompt = $('prompt').value.trim();
+  if (!prompt) return;
+  const btn = $('sendBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> routing…';
+  $('statusHint').textContent = '';
+  $('response').className = 'response empty';
+  $('response').textContent = 'waiting for reply…';
+
+  const body = {
+    messages: [{ role: 'user', content: prompt }],
+    force_tier: $('forceTier').value,
+    force_provider: $('forceProvider').value,
+    force_model: $('forceModel').value,
+  };
+
+  try {
+    const started = performance.now();
+    const res = await fetch('/v1/route', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const elapsed = Math.round(performance.now() - started);
+    const data = await res.json();
+
+    if (!res.ok) {
+      setBadges('', '', false);
+      $('reason').textContent = data.error ? data.error.message : ('HTTP ' + res.status);
+      $('response').className = 'response err';
+      $('response').textContent = 'Request failed — see reason above.';
+      $('latency').textContent = '';
+      $('model').textContent = '';
+      return;
+    }
+
+    setBadges(data.tier, data.provider, data.cache_hit);
+    $('reason').textContent = data.reason || '';
+    $('response').className = 'response';
+    $('response').textContent = data.text || '(empty response)';
+    $('latency').textContent = 'round-trip: ' + elapsed + 'ms (upstream: ' + data.latency_ms + 'ms)';
+    $('model').textContent = 'model: ' + data.model;
+  } catch (e) {
+    setBadges('', '', false);
+    $('reason').textContent = 'Could not reach the router: ' + e;
+    $('response').className = 'response err';
+    $('response').textContent = '';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Route & Send';
+  }
+}
+
+$('sendBtn').addEventListener('click', sendPrompt);
+$('prompt').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendPrompt();
+});
+
+loadModels();
+</script>
+</body>
+</html>

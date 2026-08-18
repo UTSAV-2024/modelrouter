@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background:
+    radial-gradient(1200px 600px at 15% -10%, #1a2140 0%, transparent 60%),
+    radial-gradient(1000px 600px at 110% 10%, #1a3a34 0%, transparent 55%),
+    #0b0d12;
+  color: #e7eaf3;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spinner {
+  animation: spin 0.7s linear infinite;
+}
